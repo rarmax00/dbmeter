@@ -1,0 +1,27 @@
+# Gradle / build
+.gradle/
+build/
+*/build/
+
+# Локальний конфіг (шлях до SDK на твоєму комп'ютері)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Kotlin/Native
+.kotlin/
+
+# Android
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# iOS / Xcode (знадобиться пізніше)
+iosApp/**/xcuserdata/
+iosApp/**/DerivedData/
+*.xcuserstate
