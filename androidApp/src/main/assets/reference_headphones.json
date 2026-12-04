@@ -1,0 +1,141 @@
+[
+
+
+
+
+  {
+    "name": "7Hz Aero",
+    "connectionType": "WIRED_3_5MM",
+    "sensitivityDb": 104.0,
+    "sensitivityReference": "PER_VOLT",
+    "impedanceOhms": 27.0,
+    "source": "Manufacturer spec, confirmed across retailer listings"
+  },
+  {
+    "name": "KZ EDX PRO",
+    "connectionType": "WIRED_3_5MM",
+    "sensitivityDb": 112.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 24.0,
+    "source": "Manufacturer spec (independent measurement ~114.7 dB/mW)"
+  },
+  {
+    "name": "Tanchjim Zero Ultima",
+    "connectionType": "USB_C",
+    "sensitivityDb": 123.0,
+    "sensitivityReference": "PER_VOLT",
+    "impedanceOhms": 30.0,
+    "source": "Manufacturer/retailer spec"
+  },
+  {
+    "name": "SoundMAGIC E11D",
+    "connectionType": "USB_C",
+    "sensitivityDb": 90.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 42.0,
+    "source": "Manufacturer spec"
+  },
+  {
+    "name": "1MORE Piston Fit P10",
+    "aliases": ["1MORE P10", "P10"],
+    "connectionType": "USB_C",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Manufacturer spec via retailer listing (aio.lv): 100 dB/mW, 32 Ω"
+  },
+  {
+    "name": "1MORE Piston P20",
+    "aliases": ["1MORE P20", "P20"],
+    "connectionType": "USB_C",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Manufacturer manual (manuals.plus): 100 dB, 32 Ω, rated power 5 mW; unit not stated, treated as dB/mW"
+  },
+  {
+    "name": "Xiaomi Type-C Earphones",
+    "aliases": ["Xiaomi Type C Earphones", "Mi Type-C Earphones"],
+    "connectionType": "USB_C",
+    "sensitivityDb": 103.2,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "mi.com: >=108 dB SPL @ 3 mW, 1 kHz, 32 Ω, converted to 103.2 dB/mW (retailers wrongly list 108 dB/mW)"
+  },
+  {
+    "name": "Panasonic RP-HJE125",
+    "aliases": ["Panasonic HJE125", "RP-HJE125E"],
+    "connectionType": "WIRED_3_5MM",
+    "sensitivityDb": 97.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 16.0,
+    "source": "Panasonic official specs: 97 dB/mW, 16 Ω"
+  },
+  {
+    "name": "Apple EarPods (3.5 mm)",
+    "aliases": ["Apple EarPods", "EarPods"],
+    "connectionType": "WIRED_3_5MM",
+    "sensitivityDb": 117.96,
+    "sensitivityReference": "PER_VOLT",
+    "impedanceOhms": 42.2,
+    "source": "Measured by Reference Audio Analyzer (user report id=859): 117.96 dB/V, 104.22 dB/mW, 42.2 Ω"
+  },
+  {
+    "name": "AirPods Pro 2",
+    "aliases": ["AirPods Pro (2nd generation)"],
+    "connectionType": "BLUETOOTH",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Wireless: driver specs are not used; entry only identifies the device"
+  },
+  {
+    "name": "Sennheiser Accentum",
+    "aliases": ["Accentum"],
+    "connectionType": "BLUETOOTH",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Wireless: driver specs are not used; entry only identifies the device"
+  },
+  {
+    "name": "Realme Buds Air8 Pro",
+    "aliases": ["realme Buds Air 8 Pro"],
+    "connectionType": "BLUETOOTH",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Wireless: driver specs are not used; entry only identifies the device"
+  },
+  {
+    "name": "CMF Buds 2 Pro",
+    "aliases": ["CMF Buds Pro 2"],
+    "connectionType": "BLUETOOTH",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Wireless: driver specs are not used; entry only identifies the device"
+  },
+  {
+    "name": "Marshall Major",
+    "aliases": ["Marshall Major IV", "Marshall Major V"],
+    "connectionType": "BLUETOOTH",
+    "sensitivityDb": 100.0,
+    "sensitivityReference": "PER_MILLIWATT",
+    "impedanceOhms": 32.0,
+    "source": "Wireless: driver specs are not used; entry only identifies the device"
+  },
+  {
+    "name": "Edifier P230 USB-C",
+    "aliases": ["Edifier P230", "P230"],
+    "connectionType": "USB_C",
+    "sensitivityDb": 94.0,
+    "sensitivityReference": "MAX_OUTPUT_SPL",
+    "impedanceOhms": 32.0,
+    "source": "Edifier official: output SPL 94 ± 3 dB(A); treated as the level at maximum volume (assumption)"
+  }
+
+
+
+
+]
