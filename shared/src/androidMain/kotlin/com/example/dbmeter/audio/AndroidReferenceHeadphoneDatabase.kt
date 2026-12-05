@@ -108,6 +108,7 @@ class AndroidReferenceHeadphoneDatabase(context: Context) : ReferenceHeadphoneDa
     }
 
     companion object {
+        private const val REMOTE_FILE_NAME = "remote_reference_headphones.json"
         private const val SOURCE_URL =
             "https://raw.githubusercontent.com/rarmax00/dbmeter/main/androidApp/src/main/assets/reference_headphones.json"
         private const val MAX_BYTES = 2_000_000

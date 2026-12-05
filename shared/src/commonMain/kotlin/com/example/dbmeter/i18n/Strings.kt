@@ -169,6 +169,8 @@ interface Strings {
     fun referenceUpdated(added: Int): String
     val referenceNoChanges: String
     val referenceFailed: String
+    val suggestModel: String
+    val suggestModelHint: String
     fun hoursLabel(hours: Int): String
     val zoneLow: String
     val zoneModerate: String
@@ -395,6 +397,9 @@ object EnglishStrings : Strings {
     override fun referenceUpdated(added: Int) = "Updated: $added new models"
     override val referenceNoChanges = "Database is up to date"
     override val referenceFailed = "Update failed. Check your connection"
+    override val suggestModel = "Suggest adding this model"
+    override val suggestModelHint =
+        "Opens a form on GitHub (a free GitHub account is required). Please include a link to the manufacturer's specs."
     override val permBlockedHint =
         "Android no longer shows the request for blocked permissions. Open settings, choose " +
                 "Permissions (or Notifications) and enable them — the app unlocks automatically " +
@@ -605,6 +610,9 @@ object UkrainianStrings : Strings {
     override fun referenceUpdated(added: Int) = "Оновлено: нових моделей — $added"
     override val referenceNoChanges = "Довідник актуальний"
     override val referenceFailed = "Не вдалось оновити. Перевірте інтернет"
+    override val suggestModel = "Запропонувати додати цю модель"
+    override val suggestModelHint =
+        "Відкриває форму на GitHub (потрібен безкоштовний акаунт GitHub). Додайте посилання на специфікації виробника."
     override val permBlockedHint =
         "Android більше не показує запит для заблокованих дозволів. Відкрийте налаштування, " +
                 "виберіть «Дозволи» (або «Сповіщення») і увімкніть їх — застосунок розблокується " +

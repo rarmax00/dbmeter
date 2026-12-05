@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.dbmeter.audio.*
 import com.example.dbmeter.i18n.*
 
@@ -130,6 +132,7 @@ internal fun ManageHeadphonesScreen(
 ) {
     val s = LocalStrings.current
     val scheme = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
 
     var searchQuery by remember { mutableStateOf("") }
     val searchResults = remember(searchQuery) { referenceDatabase.search(searchQuery) }
@@ -147,6 +150,8 @@ internal fun ManageHeadphonesScreen(
     var pendingDeleteProfile by remember { mutableStateOf<HeadphoneProfile?>(null) }
     var pendingMismatchProfile by remember { mutableStateOf<HeadphoneProfile?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var isUpdating by remember { mutableStateOf(false) }
 
     LaunchedEffect(infoMessage) {
         if (infoMessage != null) {
@@ -269,15 +274,56 @@ internal fun ManageHeadphonesScreen(
                             ) {
                                 Text(s.addManually(searchQuery))
                             }
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(
+                                onClick = { uriHandler.openUri(ProjectLinks.suggestHeadphoneUrl(searchQuery)) }
+                            ) {
+                                Text(s.suggestModel)
+                            }
+                            Text(
+                                s.suggestModelHint,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
-        ReferenceUpdateRow(referenceDatabase)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
+        if (referenceDatabase.supportsUpdate()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${s.searchDatabase} (${referenceDatabase.entryCount()})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    enabled = !isUpdating,
+                    onClick = {
+                        isUpdating = true
+                        scope.launch {
+                            val result = referenceDatabase.updateFromServer()
+                            infoMessage = when (result.status) {
+                                ReferenceUpdateStatus.UPDATED -> "+${result.added} (${result.total})"
+                                ReferenceUpdateStatus.NO_CHANGES -> "OK (${result.total})"
+                                ReferenceUpdateStatus.FAILED -> s.referenceFailed
+                            }
+                            isUpdating = false
+                        }
+                    }
+                ) {
+                    Text(if (isUpdating) "..." else s.searchDatabase)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         SectionLabel(s.savedHeadphones)
 
         AnimatedVisibility(visible = infoMessage != null) {
@@ -376,14 +422,17 @@ internal fun ManageHeadphonesScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             SensitivityReference.values()
-                                .filter { it != SensitivityReference.MAX_OUTPUT_SPL || connectionType == ProfileConnectionType.USB_C }
+                                .filter {
+                                    it != SensitivityReference.MAX_OUTPUT_SPL ||
+                                            connectionType == ProfileConnectionType.USB_C
+                                }
                                 .forEach { ref ->
-                                AppChip(
-                                    selected = sensitivityRef == ref,
-                                    onClick = { sensitivityRef = ref },
-                                    label = s.sensitivityRefLabel(ref)
-                                )
-                            }
+                                    AppChip(
+                                        selected = sensitivityRef == ref,
+                                        onClick = { sensitivityRef = ref },
+                                        label = s.sensitivityRefLabel(ref)
+                                    )
+                                }
                         }
                         OutlinedTextField(
                             value = impedanceText,
@@ -424,14 +473,13 @@ internal fun ManageHeadphonesScreen(
                         else -> null
                     }
                     if (errorText == null) {
+                        val reference = if (isBluetooth) SensitivityReference.PER_MILLIWATT else sensitivityRef
                         val editId = editingProfileId
                         if (editId != null) {
                             onUpdate(
                                 HeadphoneProfile(
                                     id = editId, name = name, connectionType = connectionType,
-                                    sensitivityDb = sensitivity!!,
-                                    sensitivityReference = if (isBluetooth) SensitivityReference.PER_MILLIWATT
-                                    else sensitivityRef,
+                                    sensitivityDb = sensitivity!!, sensitivityReference = reference,
                                     impedanceOhms = impedance!!
                                 )
                             )
@@ -440,9 +488,7 @@ internal fun ManageHeadphonesScreen(
                                 HeadphoneProfile(
                                     id = kotlin.random.Random.nextLong().toString(),
                                     name = name, connectionType = connectionType,
-                                    sensitivityDb = sensitivity!!,
-                                    sensitivityReference = if (isBluetooth) SensitivityReference.PER_MILLIWATT
-                                    else sensitivityRef,
+                                    sensitivityDb = sensitivity!!, sensitivityReference = reference,
                                     impedanceOhms = impedance!!
                                 )
                             )
