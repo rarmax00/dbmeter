@@ -1,0 +1,34 @@
+name: Add a headphone model
+description: Suggest a model with verified specs
+labels: ["database"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Model name
+      placeholder: "Sony MDR-EX15AP"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options: ["3.5 mm", "USB-C (built-in DAC)", "Bluetooth (wireless)"]
+    validations:
+      required: true
+  - type: input
+    id: sensitivity
+    attributes:
+      label: Sensitivity and unit
+      placeholder: "100 dB/mW, or 117 dB/V, or max output 94 dB SPL"
+  - type: input
+    id: impedance
+    attributes:
+      label: Impedance (ohm)
+  - type: input
+    id: source
+    attributes:
+      label: Source link
+      description: Manufacturer page, datasheet or published lab measurement
+    validations:
+      required: true
