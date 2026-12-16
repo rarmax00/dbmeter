@@ -14,6 +14,7 @@ data class SignalReading(val state: SignalState, val rmsDbFs: Float? = null)
 interface AudioLevelSource {
     fun currentVolumeFraction(): Float
     fun currentVolumeAttenuationDb(): Float
+    fun currentSourceGainDb(): Float = 0f
     fun currentOutputType(): OutputType
     fun currentDeviceName(): String?
     fun currentSignalLevelDb(): Float?

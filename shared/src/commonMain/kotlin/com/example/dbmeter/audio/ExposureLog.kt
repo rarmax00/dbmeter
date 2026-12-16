@@ -1,5 +1,6 @@
 package com.example.dbmeter.audio
 
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlin.math.log10
 
@@ -52,6 +53,9 @@ fun DailyExposure.withSample(levelDb: Float?, seconds: Double = 1.0): DailyExpos
 }
 
 interface ExposureLog {
+    val todayFlow: StateFlow<DailyExposure>?
+        get() = null
+
     fun loadToday(): DailyExposure
     fun saveToday(exposure: DailyExposure)
 

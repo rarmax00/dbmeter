@@ -2,6 +2,9 @@ package com.example.dbmeter.audio
 
 import android.content.Context
 import android.os.SystemClock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.text.SimpleDateFormat
@@ -14,14 +17,14 @@ class AndroidExposureLog(context: Context) : ExposureLog {
     private val json = Json { ignoreUnknownKeys = true }
     private val alerts = DoseAlerts(context)
 
-    private fun dateKey(date: Date): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(date)
+    private fun dateKey(date: Date): String = dayFormat.format(date)
 
     private fun daysAgo(days: Int): Date {
         val calendar = Calendar.getInstance()
         calendar.add(Calendar.DAY_OF_YEAR, -days)
         return calendar.time
     }
+
 
     private fun decodeExposure(raw: String): DailyExposure? =
         try {
@@ -75,13 +78,18 @@ class AndroidExposureLog(context: Context) : ExposureLog {
         val storedKey = prefs.getString(KEY_DATE, null)
         val stored = prefs.getString(KEY_DATA, null)?.let { decodeExposure(it) }
 
-        if (storedKey != null && storedKey != today) {
+        val resolved = if (storedKey != null && storedKey != today) {
             // Почалась нова доба: вчорашні дані переходять в історію тижня
             if (stored != null) archive(storedKey, stored)
             prefs.edit().remove(KEY_DATE).remove(KEY_DATA).apply()
-            return DailyExposure()
+            DailyExposure()
+        } else if (storedKey == today && stored != null) {
+            stored
+        } else {
+            DailyExposure()
         }
-        return if (storedKey == today && stored != null) stored else DailyExposure()
+        sharedTodayFlow?.value = resolved
+        return resolved
     }
 
     private fun saveTodayLocked(exposure: DailyExposure) {
@@ -89,12 +97,22 @@ class AndroidExposureLog(context: Context) : ExposureLog {
             .putString(KEY_DATE, dateKey(Date()))
             .putString(KEY_DATA, json.encodeToString(exposure))
             .apply()
+        sharedTodayFlow?.value = exposure
     }
+
+    private val stateFlow: MutableStateFlow<DailyExposure> = synchronized(lock) {
+        sharedTodayFlow ?: MutableStateFlow(loadTodayLocked()).also { sharedTodayFlow = it }
+    }
+
+    override val todayFlow: StateFlow<DailyExposure> = stateFlow.asStateFlow()
 
     override fun loadToday(): DailyExposure = synchronized(lock) { loadTodayLocked() }
 
     override fun saveToday(exposure: DailyExposure) {
-        synchronized(lock) { saveTodayLocked(exposure) }
+        synchronized(lock) {
+            if (exposure.listeningSeconds == 0.0) lastRecordAt = 0L
+            saveTodayLocked(exposure)
+        }
     }
 
     /**
@@ -108,11 +126,13 @@ class AndroidExposureLog(context: Context) : ExposureLog {
         val result = synchronized(lock) {
             val now = SystemClock.elapsedRealtime()
             val current = loadTodayLocked()
-            val gapMs = now - lastRecordAt
-            if (gapMs < MIN_RECORD_INTERVAL_MS) return@synchronized current
+            val prev = lastRecordAt
+            val gapMs = if (prev == 0L) 1000L else now - prev
+            if (prev != 0L && gapMs < MIN_RECORD_INTERVAL_MS) return@synchronized current
             lastRecordAt = now
-            // Після паузи або дуже довгої перерви проміжок невідомий — рахуємо лише 1 с
-            val seconds = if (gapMs > MAX_COUNTED_GAP_MS) 1.0 else gapMs / 1000.0
+            // Якщо звук не переривався (markIdle не викликався), рахуємо реальний час навіть при затримці таймера ОС
+            val seconds = if (prev == 0L || gapMs > MAX_COUNTED_GAP_MS) 1.0 else gapMs / 1000.0
+
             val updated = current.withSample(levelDb, seconds)
             saveTodayLocked(updated)
             weeklyPercent = SafeListening.percentOfWeekly(updated.doseSeconds + pastDoseSecondsLocked(now))
@@ -141,11 +161,13 @@ class AndroidExposureLog(context: Context) : ExposureLog {
         private const val KEY_CALIBRATION = "calibration_version"
         private const val CALIBRATION_VERSION = 2
         private const val MIN_RECORD_INTERVAL_MS = 900L
-        private const val MAX_COUNTED_GAP_MS = 60_000L
+        private const val MAX_COUNTED_GAP_MS = 15 * 60_000L
         private const val PAST_DOSE_CACHE_MS = 60_000L
         private val lock = Any()
+        private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         private var lastRecordAt = 0L
         private var pastDoseCache = 0.0
         private var pastDoseCacheAt = 0L
+        private var sharedTodayFlow: MutableStateFlow<DailyExposure>? = null
     }
 }

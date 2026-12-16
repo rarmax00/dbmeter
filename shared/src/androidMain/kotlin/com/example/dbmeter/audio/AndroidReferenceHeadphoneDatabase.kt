@@ -15,17 +15,27 @@ class AndroidReferenceHeadphoneDatabase(context: Context) : ReferenceHeadphoneDa
     private val json = Json { ignoreUnknownKeys = true }
     private val remoteFile = File(context.filesDir, REMOTE_FILE_NAME)
 
-    private val bundled: List<ReferenceHeadphoneSpec> = try {
-        parse(
-            context.assets.open("reference_headphones.json").bufferedReader().use { it.readText() },
-            validate = false
-        )
-    } catch (e: Exception) {
-        emptyList()
+    private val bundled: List<ReferenceHeadphoneSpec> by lazy {
+        try {
+            parse(
+                context.assets.open("reference_headphones.json").bufferedReader().use { it.readText() },
+                validate = false
+            )
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private val initialMerged: List<ReferenceHeadphoneSpec> by lazy {
+        ReferenceMerge.merge(bundled, loadRemote())
     }
 
     @Volatile
-    private var merged: List<ReferenceHeadphoneSpec> = ReferenceMerge.merge(bundled, loadRemote())
+    private var updatedMerged: List<ReferenceHeadphoneSpec>? = null
+
+    private val merged: List<ReferenceHeadphoneSpec>
+        get() = updatedMerged ?: initialMerged
+
 
     private fun parse(text: String, validate: Boolean): List<ReferenceHeadphoneSpec> =
         json.parseToJsonElement(text).jsonArray.mapNotNull { element ->
@@ -68,7 +78,7 @@ class AndroidReferenceHeadphoneDatabase(context: Context) : ReferenceHeadphoneDa
                 if (!temp.renameTo(remoteFile)) return@withContext failed
             }
 
-            merged = after
+            updatedMerged = after
             ReferenceUpdateResult(
                 status = if (after != before) ReferenceUpdateStatus.UPDATED else ReferenceUpdateStatus.NO_CHANGES,
                 added = ReferenceMerge.countNew(before, after),

@@ -21,9 +21,15 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.example.dbmeter.i18n.*
 import com.example.dbmeter.permissions.BackgroundAccess
+import com.example.dbmeter.permissions.BackgroundInterruption
 import com.example.dbmeter.settings.*
 import kotlin.math.roundToInt
 
@@ -43,18 +49,36 @@ internal fun SettingsScreen(
     var showResetDialog by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(ExpandedSection.NONE) }
 
-    // Стан системи може змінитись, поки користувач у налаштуваннях телефону — опитуємо
-    var unrestricted by remember { mutableStateOf(backgroundAccess.isUnrestricted()) }
-    var measuringInBackground by remember { mutableStateOf(backgroundAccess.isMeasuringInBackground()) }
-    var interruption by remember { mutableStateOf(backgroundAccess.lastInterruption()) }
-    var lastError by remember { mutableStateOf(backgroundAccess.lastError()) }
-    LaunchedEffect(backgroundAccess) {
+    var unrestricted by remember { mutableStateOf<Boolean?>(null) }
+    var measuringInBackground by remember { mutableStateOf<Boolean?>(null) }
+    var interruption by remember { mutableStateOf<BackgroundInterruption?>(null) }
+    var lastError by remember { mutableStateOf<String?>(null) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTrigger++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(backgroundAccess, refreshTrigger) {
         while (true) {
-            unrestricted = backgroundAccess.isUnrestricted()
-            measuringInBackground = backgroundAccess.isMeasuringInBackground()
-            interruption = backgroundAccess.lastInterruption()
-            lastError = backgroundAccess.lastError()
-            delay(1000)
+            val status = withContext(Dispatchers.Default) {
+                listOf(
+                    backgroundAccess.isUnrestricted(),
+                    backgroundAccess.isMeasuringInBackground(),
+                    backgroundAccess.lastInterruption(),
+                    backgroundAccess.lastError()
+                )
+            }
+            unrestricted = status[0] as Boolean?
+            measuringInBackground = status[1] as Boolean?
+            interruption = status[2] as BackgroundInterruption?
+            lastError = status[3] as String?
+            delay(3000)
         }
     }
 
@@ -95,7 +119,7 @@ internal fun SettingsScreen(
                         expanded = expanded == ExpandedSection.THEME,
                         onToggle = { toggle(ExpandedSection.THEME) }
                     ) {
-                        ThemeMode.values().forEach { mode ->
+                        ThemeMode.entries.forEach { mode ->
                             SettingsOptionRow(
                                 icon = themeIcon(mode),
                                 label = themeLabel(s, mode),
@@ -118,7 +142,7 @@ internal fun SettingsScreen(
                         expanded = expanded == ExpandedSection.LANGUAGE,
                         onToggle = { toggle(ExpandedSection.LANGUAGE) }
                     ) {
-                        AppLanguage.values().forEach { lang ->
+                        AppLanguage.entries.forEach { lang ->
                             SettingsOptionRow(
                                 icon = languageIcon(lang),
                                 label = languageLabel(s, lang),
@@ -387,34 +411,40 @@ internal fun SettingsScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
-        }
+            Spacer(Modifier.height(28.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    s.appName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface
+                )
+                Text(
+                    s.versionLabel(appVersion),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Developed by rarmax00",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant
+                )
+                Text(
+                    "© 2026",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.75f)
+                )
+            }
 
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                s.appName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                s.versionLabel(appVersion),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Text(
-                "Developed by rarmax00",
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant
-            )
-            Text(
-                "© 2026",
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(16.dp))
+
         }
     }
 

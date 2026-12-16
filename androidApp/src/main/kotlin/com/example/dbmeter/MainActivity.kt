@@ -27,8 +27,10 @@ class MainActivity : ComponentActivity() {
         ) { syncMonitorService() }
 
         permissionGate = AndroidPermissionGate(this, permissionLauncher)
+        syncMonitorService()
 
         setContent {
+
             App(
                 audioLevelSource = audioLevelSource,
                 profileStorage = profileStorage,

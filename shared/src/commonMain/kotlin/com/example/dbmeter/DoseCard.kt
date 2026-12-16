@@ -16,7 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -180,7 +184,10 @@ internal fun DoseCard(
     AppCard(modifier = modifier) {
         Column(modifier = Modifier.padding(Dimens.cardPadding)) {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconBadge("🛡️", color)
@@ -209,19 +216,23 @@ internal fun DoseCard(
             }
 
             Spacer(Modifier.height(14.dp))
-            Box(
+            val trackColor = scheme.onSurface.copy(alpha = 0.08f)
+            Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(10.dp)
-                    .background(scheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(5.dp))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(barFraction)
-                        .fillMaxHeight()
-                        .background(color, RoundedCornerShape(5.dp))
-                )
-            }
+                    .drawBehind {
+                        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                        drawRoundRect(color = trackColor, cornerRadius = radius)
+                        if (barFraction > 0f) {
+                            drawRoundRect(
+                                color = color,
+                                size = Size(size.width * barFraction, size.height),
+                                cornerRadius = radius
+                            )
+                        }
+                    }
+            )
 
             AnimatedVisibility(
                 visible = expanded,

@@ -10,8 +10,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,73 +57,85 @@ private fun outputIcon(type: OutputType): String = when (type) {
 
 @Composable
 private fun LevelGauge(
-    fraction: Float,
-    peakFraction: Float,
+    fractionState: State<Float>,
+    peakState: State<Float>,
+    levelNeutralState: State<Float>,
+    peakNeutralState: State<Float>,
     showLevel: Boolean,
     showPeak: Boolean,
-    peakColor: Color,
-    color: Color,
     trackColor: Color,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = size.minDimension * 0.075f
-            val inset = stroke / 2f + size.minDimension * 0.04f
-            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-            val radius = arcSize.width / 2f
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val stroke = size.minDimension * 0.075f
+                    val inset = stroke / 2f + size.minDimension * 0.04f
+                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                    val topLeft = Offset(inset, inset)
+                    val radius = arcSize.width / 2f
+                    val trackStroke = Stroke(width = stroke, cap = StrokeCap.Round)
+                    val halfPeak = stroke * 0.75f
+                    val peakStrokeWidth = stroke * 0.32f
 
-            // М'яке світіння кольору зони за кільцем
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = 0.16f), Color.Transparent),
-                    center = center,
-                    radius = size.minDimension / 2f
-                ),
-                radius = size.minDimension / 2f,
-                center = center
-            )
+                    onDrawBehind {
+                        val fraction = fractionState.value
+                        val peakFraction = peakState.value
+                        val animatedLevelDb = GaugeMath.MIN_DB + fraction * (GaugeMath.MAX_DB - GaugeMath.MIN_DB)
+                        val animatedPeakDb = GaugeMath.MIN_DB + peakFraction * (GaugeMath.MAX_DB - GaugeMath.MIN_DB)
+                        val zoneColor = lerp(levelColor(animatedLevelDb), Palette.Neutral, levelNeutralState.value)
+                        val peakColor = lerp(levelColor(animatedPeakDb), Palette.Neutral, peakNeutralState.value)
 
-            drawArc(
-                color = trackColor,
-                startAngle = GaugeStartAngle,
-                sweepAngle = GaugeSweep,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(zoneColor.copy(alpha = 0.16f), Color.Transparent),
+                                center = center,
+                                radius = size.minDimension / 2f
+                            ),
+                            radius = size.minDimension / 2f,
+                            center = center
+                        )
 
-            // Навіть дуже низький рівень видно: мінімум — "крапка" на початку шкали
-            if (showLevel) {
-                drawArc(
-                    color = color,
-                    startAngle = GaugeStartAngle,
-                    sweepAngle = GaugeMath.visibleSweepDegrees(fraction, GaugeSweep, stroke, radius),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-            }
+                        drawArc(
+                            color = trackColor,
+                            startAngle = GaugeStartAngle,
+                            sweepAngle = GaugeSweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = trackStroke
+                        )
 
-            if (showPeak) {
-                val angle = (GaugeStartAngle + GaugeSweep * peakFraction) * (PI / 180.0)
-                val dx = cos(angle).toFloat()
-                val dy = sin(angle).toFloat()
-                // Лінія впоперек кільця; виступає з обох боків, щоб бути видимою й на кінці дуги
-                val half = stroke * 0.75f
-                drawLine(
-                    color = peakColor,
-                    start = Offset(center.x + (radius - half) * dx, center.y + (radius - half) * dy),
-                    end = Offset(center.x + (radius + half) * dx, center.y + (radius + half) * dy),
-                    strokeWidth = stroke * 0.32f,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
+                        if (showLevel) {
+                            drawArc(
+                                color = zoneColor,
+                                startAngle = GaugeStartAngle,
+                                sweepAngle = GaugeMath.visibleSweepDegrees(fraction, GaugeSweep, stroke, radius),
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = trackStroke
+                            )
+                        }
+
+                        if (showPeak) {
+                            val angle = (GaugeStartAngle + GaugeSweep * peakFraction) * (PI / 180.0)
+                            val dx = cos(angle).toFloat()
+                            val dy = sin(angle).toFloat()
+                            drawLine(
+                                color = peakColor,
+                                start = Offset(center.x + (radius - halfPeak) * dx, center.y + (radius - halfPeak) * dy),
+                                end = Offset(center.x + (radius + halfPeak) * dx, center.y + (radius + halfPeak) * dy),
+                                strokeWidth = peakStrokeWidth,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally, content = content)
     }
 }
@@ -231,31 +243,29 @@ internal fun MeterScreen(
 
     val showNumber = isActive && hasNumber
 
-    // Плавно рухається лише дуга; саме число завжди показується точним, без згладжування
     val levelFraction = if (showNumber) GaugeMath.fraction(currentDb) else 0f
-    val gaugeFraction by animateFloatAsState(
+    val gaugeFractionState = animateFloatAsState(
         targetValue = levelFraction,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
     )
     val peakTarget = GaugeMath.fraction(peakDb)
-    val gaugePeak by animateFloatAsState(
+    val gaugePeakState = animateFloatAsState(
         targetValue = peakTarget,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow)
     )
-
-    // Колір безперервно залежить від анімованого рівня: кожен рівень має свій відтінок
-    val animatedLevelDb = GaugeMath.MIN_DB + gaugeFraction * (GaugeMath.MAX_DB - GaugeMath.MIN_DB)
-    val animatedPeakDb = GaugeMath.MIN_DB + gaugePeak * (GaugeMath.MAX_DB - GaugeMath.MIN_DB)
-    val levelNeutral by animateFloatAsState(
+    val levelNeutralState = animateFloatAsState(
         targetValue = if (showNumber) 0f else 1f,
         animationSpec = tween(400)
     )
-    val peakNeutral by animateFloatAsState(
+    val peakNeutralState = animateFloatAsState(
         targetValue = if (showNumber && peakDb > 0f) 0f else 1f,
         animationSpec = tween(400)
     )
-    val zone = lerp(levelColor(animatedLevelDb), Palette.Neutral, levelNeutral)
-    val peakColor = lerp(levelColor(animatedPeakDb), Palette.Neutral, peakNeutral)
+    val zone by animateColorAsState(
+        targetValue = if (showNumber) levelColor(currentDb) else Palette.Neutral,
+        animationSpec = tween(300)
+    )
+
 
     var showDetails by remember { mutableStateOf(false) }
 
@@ -285,12 +295,12 @@ internal fun MeterScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(4.dp))
                 LevelGauge(
-                    fraction = gaugeFraction,
-                    peakFraction = gaugePeak,
+                    fractionState = gaugeFractionState,
+                    peakState = gaugePeakState,
+                    levelNeutralState = levelNeutralState,
+                    peakNeutralState = peakNeutralState,
                     showLevel = showNumber,
                     showPeak = showNumber && peakDb > 0f,
-                    peakColor = peakColor,
-                    color = zone,
                     trackColor = scheme.onSurface.copy(alpha = 0.08f),
                     modifier = Modifier.fillMaxWidth(0.74f).widthIn(max = 300.dp).aspectRatio(1f)
                 ) {
@@ -335,8 +345,14 @@ internal fun MeterScreen(
         Spacer(Modifier.height(20.dp))
         Reveal(1) {
             AppCard {
-                val minutes = elapsedSeconds / 60
+                val hours = elapsedSeconds / 3600
+                val minutes = (elapsedSeconds % 3600) / 60
                 val seconds = elapsedSeconds % 60
+                val formattedTime = if (hours > 0) {
+                    "$hours:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}"
+                } else {
+                    "$minutes:${seconds.toString().padStart(2, '0')}"
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -357,11 +373,12 @@ internal fun MeterScreen(
                     StatDivider()
                     StatTile(
                         s.timeLabel,
-                        "$minutes:${seconds.toString().padStart(2, '0')}",
+                        formattedTime,
                         "",
                         Modifier.weight(1f)
                     )
                 }
+
                 Text(
                     s.todaySummary(
                         todayExposure.peakDb.toInt(),
@@ -382,8 +399,8 @@ internal fun MeterScreen(
                 weeklyDoseSeconds = weeklyDoseSeconds,
                 todayDoseSeconds = todayExposure.doseSeconds,
                 pastDays = pastDays,
-                currentDb = currentDb,
-                isListening = isActive && hasNumber
+                currentDb = if (showNumber) currentDb.toInt().toFloat() else 0f,
+                isListening = showNumber
             )
         }
 

@@ -75,9 +75,16 @@ class MonitorService : Service() {
             return START_NOT_STICKY
         }
         if (monitorJob?.isActive != true) startMonitoringLoop()
-        // Не "липкий": з Android 14 мікрофонний сервіс не можна перезапустити з фону
-        return START_NOT_STICKY
+        return START_STICKY
     }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (settingsStorage.load().backgroundMeasurement && monitorJob?.isActive != true) {
+            startMonitoringLoop()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
 
     private fun startForegroundSafely(): Boolean = try {
         val settings = settingsStorage.load()
@@ -107,19 +114,20 @@ class MonitorService : Service() {
                     health.onTick(System.currentTimeMillis(), nowElapsed - lastTickAt)
                     lastTickAt = nowElapsed
 
-                    if (!settingsStorage.load().backgroundMeasurement) {
+                    if (!settingsStorage.load().backgroundMeasurement || !hasRequiredPermission(this@MonitorService)) {
                         shutDown()
                         break
                     }
                     val estimate = computeEstimate()
-                    holdWakeLock(estimate.active)
                     if (estimate.active) {
-                        // Журнал сам не допускає подвійного обліку разом із застосунком
+                        holdWakeLock(true) // тримаємо CPU активним лише поки грає звук
                         exposureLog.recordSecond(estimate.db)
                     } else {
+                        holdWakeLock(false) // у тиші відпускаємо WakeLock, щоб не садити батарею
                         exposureLog.markIdle()
-                        pauseMs = 2000L // у тиші опитуємо рідше — економимо батарею
+                        pauseMs = 3000L
                     }
+
                     if (running) updateNotification(estimate)
                 } catch (e: Exception) {
                     // одна невдала ітерація не зупиняє цикл
@@ -153,15 +161,27 @@ class MonitorService : Service() {
         }
     }
 
+    private var cachedProfiles: List<HeadphoneProfile> = emptyList()
+    private var cachedMapping: Map<String, String> = emptyMap()
+    private var cachedWiredId: String? = null
+    private var profilesLoadedAt = 0L
+
     private fun computeEstimate(): Estimate {
+        val now = SystemClock.elapsedRealtime()
+        if (now - profilesLoadedAt > 5000L) {
+            cachedProfiles = profileStorage.loadProfiles()
+            cachedMapping = profileStorage.loadDeviceMapping()
+            cachedWiredId = profileStorage.loadLastWiredProfileId()
+            profilesLoadedAt = now
+        }
         val outputType = audioLevelSource.currentOutputType()
         val deviceName = audioLevelSource.currentDeviceName()
         val matched = matchProfileForOutput(
             outputType,
-            profileStorage.loadProfiles(),
-            profileStorage.loadDeviceMapping(),
+            cachedProfiles,
+            cachedMapping,
             deviceName,
-            profileStorage.loadLastWiredProfileId()
+            cachedWiredId
         )
         val title = matched?.name ?: deviceName
 
@@ -171,8 +191,13 @@ class MonitorService : Service() {
 
         val attenuation = audioLevelSource.currentVolumeAttenuationDb()
         val reading = audioLevelSource.currentSignal()
-        val db = if (reading.state == SignalState.MEASURING) null
-        else DbEstimator.estimateDb(attenuation, matched, reading.rmsDbFs)
+        val db = DbEstimator.estimateDb(
+            attenuation,
+            matched,
+            reading.rmsDbFs,
+            audioLevelSource.currentSourceGainDb()
+        )
+
         return Estimate(
             active = true,
             outputType = outputType,
@@ -217,10 +242,7 @@ class MonitorService : Service() {
         return Rendered(title, text, full = true)
     }
 
-    private fun statusIcon(): Int {
-        val id = resources.getIdentifier("ic_stat_dbmeter", "drawable", packageName)
-        return if (id != 0) id else android.R.drawable.ic_lock_silent_mode_off
-    }
+    private fun statusIcon(): Int = R.drawable.ic_stat_dbmeter
 
     private fun buildNotification(rendered: Rendered, s: Strings): Notification {
         val stopIntent = Intent(this, MonitorService::class.java).apply { action = ACTION_STOP }

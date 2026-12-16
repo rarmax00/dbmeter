@@ -10,7 +10,7 @@ class AndroidSettingsStorage(context: Context) : SettingsStorage {
         language = enumOrDefault(prefs.getString(KEY_LANGUAGE, null), AppLanguage.SYSTEM),
         scaleStep = prefs.getInt(KEY_SCALE, DefaultScaleStep).coerceIn(0, ScaleSteps.lastIndex),
         notificationMode = enumOrDefault(prefs.getString(KEY_NOTIF_MODE, null), NotificationMode.OFF),
-        timedDurationMinutes = prefs.getInt(KEY_NOTIF_DURATION, DefaultTimedDurationMinutes),
+        timedDurationMinutes = prefs.getInt(KEY_NOTIF_DURATION, DefaultTimedDurationMinutes).coerceAtLeast(1),
         backgroundMeasurement = prefs.getBoolean(KEY_BACKGROUND, true)
     )
 

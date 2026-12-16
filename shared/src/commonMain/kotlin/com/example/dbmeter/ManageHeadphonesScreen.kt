@@ -27,8 +27,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.dbmeter.audio.*
 import com.example.dbmeter.i18n.*
 
@@ -36,6 +37,42 @@ private fun connectionIcon(type: ProfileConnectionType): String = when (type) {
     ProfileConnectionType.WIRED_3_5MM -> "🎧"
     ProfileConnectionType.USB_C -> "🔌"
     ProfileConnectionType.BLUETOOTH -> "📶"
+}
+
+/** Три протоколи підключення в один рядок: рівна ширина, короткі підписи, без переносу. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConnectionChipRow(
+    selected: ProfileConnectionType,
+    onSelect: (ProfileConnectionType) -> Unit,
+    labelFor: (ProfileConnectionType) -> String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ProfileConnectionType.values().forEach { type ->
+            FilterChip(
+                selected = selected == type,
+                onClick = { onSelect(type) },
+                label = {
+                    Text(
+                        labelFor(type),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
+                    )
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                )
+            )
+        }
+    }
 }
 
 @Composable
@@ -135,7 +172,19 @@ internal fun ManageHeadphonesScreen(
     val uriHandler = LocalUriHandler.current
 
     var searchQuery by remember { mutableStateOf("") }
-    val searchResults = remember(searchQuery) { referenceDatabase.search(searchQuery) }
+    var searchResults by remember { mutableStateOf<List<ReferenceHeadphoneSpec>>(emptyList()) }
+
+    LaunchedEffect(searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isEmpty()) {
+            searchResults = emptyList()
+            return@LaunchedEffect
+        }
+        delay(120)
+        searchResults = withContext(Dispatchers.Default) {
+            referenceDatabase.search(query).take(15)
+        }
+    }
 
     var showAddDialog by remember { mutableStateOf(false) }
     var editingProfileId by remember { mutableStateOf<String?>(null) }
@@ -150,8 +199,6 @@ internal fun ManageHeadphonesScreen(
     var pendingDeleteProfile by remember { mutableStateOf<HeadphoneProfile?>(null) }
     var pendingMismatchProfile by remember { mutableStateOf<HeadphoneProfile?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    var isUpdating by remember { mutableStateOf(false) }
 
     LaunchedEffect(infoMessage) {
         if (infoMessage != null) {
@@ -211,22 +258,27 @@ internal fun ManageHeadphonesScreen(
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = Dimens.screenPadding)) {
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+
+        // Поле пошуку і кнопка "+" мають однакову висоту (64 dp) і вирівняні по центру
+        Row(
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 label = { Text(s.searchDatabase) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             Spacer(Modifier.width(10.dp))
             FilledIconButton(
                 onClick = { openAddDialog() },
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(64.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                Text("+", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("+", fontSize = 30.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -291,39 +343,8 @@ internal fun ManageHeadphonesScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        if (referenceDatabase.supportsUpdate()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${s.searchDatabase} (${referenceDatabase.entryCount()})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    enabled = !isUpdating,
-                    onClick = {
-                        isUpdating = true
-                        scope.launch {
-                            val result = referenceDatabase.updateFromServer()
-                            infoMessage = when (result.status) {
-                                ReferenceUpdateStatus.UPDATED -> "+${result.added} (${result.total})"
-                                ReferenceUpdateStatus.NO_CHANGES -> "OK (${result.total})"
-                                ReferenceUpdateStatus.FAILED -> s.referenceFailed
-                            }
-                            isUpdating = false
-                        }
-                    }
-                ) {
-                    Text(if (isUpdating) "..." else s.searchDatabase)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-        }
+        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
         SectionLabel(s.savedHeadphones)
 
         AnimatedVisibility(visible = infoMessage != null) {
@@ -379,23 +400,17 @@ internal fun ManageHeadphonesScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ProfileConnectionType.values().forEach { type ->
-                            AppChip(
-                                selected = connectionType == type,
-                                onClick = {
-                                    connectionType = type
-                                    if (type != ProfileConnectionType.USB_C &&
-                                        sensitivityRef == SensitivityReference.MAX_OUTPUT_SPL
-                                    ) sensitivityRef = SensitivityReference.PER_MILLIWATT
-                                },
-                                label = s.connectionLabel(type)
-                            )
-                        }
-                    }
+
+                    ConnectionChipRow(
+                        selected = connectionType,
+                        onSelect = { type ->
+                            connectionType = type
+                            if (type != ProfileConnectionType.USB_C &&
+                                sensitivityRef == SensitivityReference.MAX_OUTPUT_SPL
+                            ) sensitivityRef = SensitivityReference.PER_MILLIWATT
+                        },
+                        labelFor = { s.connectionLabel(it) }
+                    )
 
                     if (isBluetooth) {
                         InfoBanner("📶", s.bluetoothSpecsNotUsed, scheme.primary)
@@ -459,9 +474,12 @@ internal fun ManageHeadphonesScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    // Для Bluetooth специфікації драйвера не потрібні — зберігаємо нейтральні значення
-                    val sensitivity = if (isBluetooth) 100f
-                    else sensitivityText.replace(',', '.').toFloatOrNull()
+                    // Для Bluetooth зберігаємо модельну стелю гучності з бази (або 100 дБ для невідомої моделі)
+                    val sensitivity = if (isBluetooth) {
+                        sensitivityText.replace(',', '.').toFloatOrNull() ?: 100f
+                    } else {
+                        sensitivityText.replace(',', '.').toFloatOrNull()
+                    }
                     val impedance = if (isBluetooth) 32f
                     else impedanceText.replace(',', '.').toFloatOrNull()
                     errorText = when {
@@ -473,7 +491,7 @@ internal fun ManageHeadphonesScreen(
                         else -> null
                     }
                     if (errorText == null) {
-                        val reference = if (isBluetooth) SensitivityReference.PER_MILLIWATT else sensitivityRef
+                        val reference = if (isBluetooth) SensitivityReference.MAX_OUTPUT_SPL else sensitivityRef
                         val editId = editingProfileId
                         if (editId != null) {
                             onUpdate(

@@ -19,12 +19,19 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import com.example.dbmeter.audio.*
 import com.example.dbmeter.i18n.*
 import com.example.dbmeter.permissions.*
 import com.example.dbmeter.settings.*
 import kotlin.math.log10
+
 
 private enum class Screen { METER, MANAGE, SETTINGS }
 
@@ -44,14 +51,14 @@ fun App(
 ) {
     var settings by remember { mutableStateOf(settingsStorage.load()) }
 
-    // Налаштування можуть змінитись ззовні (кнопка "Stop" у сповіщенні вимикає фонове вимірювання)
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
-            val stored = settingsStorage.load()
+            val stored = withContext(Dispatchers.Default) { settingsStorage.load() }
             if (stored != settings) settings = stored
         }
     }
+
 
     val systemDark = isSystemInDarkTheme()
     val useDark = when (settings.themeMode) {
@@ -114,13 +121,39 @@ private fun AppContent(
     var profiles by remember { mutableStateOf(profileStorage.loadProfiles()) }
     var selectedWiredProfileId by remember { mutableStateOf(profileStorage.loadLastWiredProfileId()) }
     var deviceMapping by remember { mutableStateOf(profileStorage.loadDeviceMapping()) }
-    var todayExposure by remember { mutableStateOf(exposureLog.loadToday()) }
+    val flowToday = exposureLog.todayFlow?.collectAsState()
+    var fallbackToday by remember { mutableStateOf(exposureLog.loadToday()) }
+    val todayExposure = flowToday?.value ?: fallbackToday
     var pastDays by remember { mutableStateOf(exposureLog.loadPastDays()) }
 
-    // Сесія = усе, що журнал додав від моменту відкриття застосунку (охоплює й фоновий облік сервісу)
-    var sessionBaseSeconds by remember { mutableStateOf(todayExposure.listeningSeconds) }
-    var sessionBaseDose by remember { mutableStateOf(todayExposure.doseSeconds) }
-    var sessionBaseLevelSeconds by remember { mutableStateOf(todayExposure.levelSeconds) }
+    // Якщо фонове вимірювання увімкнене — показуємо накопичений за день/фон час без обнулення при відкритті
+    val keepBackgroundTotal = remember { settings.backgroundMeasurement || backgroundAccess.isMeasuringInBackground() == true }
+    var sessionBaseSeconds by remember { mutableStateOf(if (keepBackgroundTotal) 0.0 else todayExposure.listeningSeconds) }
+    var sessionBaseDose by remember { mutableStateOf(if (keepBackgroundTotal) 0.0 else todayExposure.doseSeconds) }
+    var sessionBaseLevelSeconds by remember { mutableStateOf(if (keepBackgroundTotal) 0.0 else todayExposure.levelSeconds) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isInForeground by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isInForeground = true
+                    fallbackToday = exposureLog.loadToday()
+                    pastDays = exposureLog.loadPastDays()
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isInForeground = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var isActive by remember { mutableStateOf(false) }
     var volumeFraction by remember { mutableStateOf(0f) }
@@ -139,7 +172,8 @@ private fun AppContent(
         onDispose { audioLevelSource.stop() }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isInForeground) {
+        if (!isInForeground) return@LaunchedEffect
         while (true) {
             val active = audioLevelSource.isAudioActive()
             isActive = active
@@ -157,7 +191,12 @@ private fun AppContent(
                 if (reading.state == SignalState.MEASURING) {
                     hasNumber = false
                 } else {
-                    currentDb = DbEstimator.estimateDb(volumeAttenuationDb, matchedProfile, reading.rmsDbFs)
+                    currentDb = DbEstimator.estimateDb(
+                        volumeAttenuationDb,
+                        matchedProfile,
+                        reading.rmsDbFs,
+                        audioLevelSource.currentSourceGainDb()
+                    )
                     hasNumber = true
                     if (peakDb == 0f || currentDb > peakDb) peakDb = currentDb
                 }
@@ -170,18 +209,27 @@ private fun AppContent(
         }
     }
 
-    // Облік експозиції: журнал додає реальний проміжок часу і не допускає подвійного запису
-    // разом із сервісом фонового вимірювання
-    LaunchedEffect(Unit) {
+    // Облік експозиції: у фоні рахує лише MonitorService, а UI пише тільки коли екран видимий (поза Main-потоком)
+    LaunchedEffect(isInForeground) {
+        if (!isInForeground) return@LaunchedEffect
         var tick = 0
         while (true) {
             delay(1000)
             tick++
-            if (isActive) {
-                todayExposure = exposureLog.recordSecond(if (hasNumber) currentDb else null)
+            val dbSample = if (hasNumber) currentDb else null
+            val serviceRunning = backgroundAccess.isMeasuringInBackground() == true
+            if (serviceRunning) {
+                // Секунди вже рахує MonitorService — UI лише підтягує свіжі дані
+                fallbackToday = withContext(Dispatchers.Default) { exposureLog.loadToday() }
+            } else if (isActive) {
+                fallbackToday = withContext(Dispatchers.Default) {
+                    exposureLog.recordSecond(dbSample)
+                }
             } else {
-                exposureLog.markIdle()
-                if (tick % 10 == 0) todayExposure = exposureLog.loadToday()
+                withContext(Dispatchers.Default) { exposureLog.markIdle() }
+                if (tick % 5 == 0) {
+                    fallbackToday = withContext(Dispatchers.Default) { exposureLog.loadToday() }
+                }
             }
             // Нова доба: сьогоднішні лічильники почались з нуля
             if (todayExposure.listeningSeconds < sessionBaseSeconds) {
@@ -189,29 +237,34 @@ private fun AppContent(
                 sessionBaseDose = 0.0
                 sessionBaseLevelSeconds = 0.0
             }
-            if (tick % 10 == 0) pastDays = exposureLog.loadPastDays()
+            if (tick % 10 == 0) {
+                pastDays = withContext(Dispatchers.Default) { exposureLog.loadPastDays() }
+            }
         }
     }
+
 
     PlatformBackHandler(enabled = screen != Screen.METER) {
         screen = Screen.METER
     }
 
+    val scope = rememberCoroutineScope()
     val selectWiredProfile: (String?) -> Unit = {
         selectedWiredProfileId = it
-        profileStorage.saveLastWiredProfileId(it)
+        scope.launch(Dispatchers.Default) { profileStorage.saveLastWiredProfileId(it) }
     }
     val setDeviceMapping: (String?) -> Unit = { profileId ->
         val name = deviceName
         if (name != null) {
             val updated = if (profileId == null) deviceMapping - name else deviceMapping + (name to profileId)
             deviceMapping = updated
-            profileStorage.saveDeviceMapping(updated)
+            scope.launch(Dispatchers.Default) { profileStorage.saveDeviceMapping(updated) }
         }
     }
+
     val resetStatistics: () -> Unit = {
         val empty = DailyExposure()
-        todayExposure = empty
+        fallbackToday = empty
         exposureLog.saveToday(empty)
         sessionBaseSeconds = 0.0
         sessionBaseDose = 0.0
@@ -221,6 +274,7 @@ private fun AppContent(
 
     val weeklyDoseSeconds = todayExposure.doseSeconds + pastDays.sumOf { it.exposure.doseSeconds }
     val elapsedSeconds = (todayExposure.listeningSeconds - sessionBaseSeconds).coerceAtLeast(0.0).toInt()
+    val displayedPeakDb = if (keepBackgroundTotal) maxOf(peakDb, todayExposure.peakDb) else peakDb
 
     // Середній рівень сесії — енергетичний (Leq), як і в нормі слуху
     val sessionDoseSeconds = (todayExposure.doseSeconds - sessionBaseDose).coerceAtLeast(0.0)
@@ -294,23 +348,27 @@ private fun AppContent(
                     currentOutputType = outputType,
                     matchedProfile = matchedProfile,
                     onAdd = { newProfile ->
-                        profiles = profiles + newProfile
-                        profileStorage.saveProfiles(profiles)
+                        val updated = profiles + newProfile
+                        profiles = updated
+                        scope.launch(Dispatchers.Default) { profileStorage.saveProfiles(updated) }
                     },
-                    onUpdate = { updated ->
-                        profiles = profiles.map { if (it.id == updated.id) updated else it }
-                        profileStorage.saveProfiles(profiles)
+                    onUpdate = { updatedItem ->
+                        val updated = profiles.map { if (it.id == updatedItem.id) updatedItem else it }
+                        profiles = updated
+                        scope.launch(Dispatchers.Default) { profileStorage.saveProfiles(updated) }
                     },
                     onDelete = { id ->
-                        profiles = profiles.filter { it.id != id }
-                        profileStorage.saveProfiles(profiles)
-                        if (selectedWiredProfileId == id) {
-                            selectedWiredProfileId = null
-                            profileStorage.saveLastWiredProfileId(null)
-                        }
+                        val updatedProfiles = profiles.filter { it.id != id }
+                        profiles = updatedProfiles
+                        val resetWired = selectedWiredProfileId == id
+                        if (resetWired) selectedWiredProfileId = null
                         val updatedMapping = deviceMapping.filterValues { it != id }
                         deviceMapping = updatedMapping
-                        profileStorage.saveDeviceMapping(updatedMapping)
+                        scope.launch(Dispatchers.Default) {
+                            profileStorage.saveProfiles(updatedProfiles)
+                            if (resetWired) profileStorage.saveLastWiredProfileId(null)
+                            profileStorage.saveDeviceMapping(updatedMapping)
+                        }
                     },
                     onSelectWiredProfile = selectWiredProfile,
                     onSetDeviceMapping = setDeviceMapping
@@ -337,7 +395,7 @@ private fun AppContent(
                     matchedProfile = matchedProfile,
                     currentDb = currentDb,
                     averageDb = averageDb,
-                    peakDb = peakDb,
+                    peakDb = displayedPeakDb,
                     elapsedSeconds = elapsedSeconds,
                     todayExposure = todayExposure,
                     weeklyDoseSeconds = weeklyDoseSeconds,
